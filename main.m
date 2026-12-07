@@ -17,12 +17,12 @@ addpath(fullfile(pathRepo,'DefaultSettings'))
 
 %% Initialize S
 
-[S] = initializeSettings('Falisse_et_al_2022');
+[S] = initializeSettings('gait1018');
 
 %% Settings
 
 % name of the subject
-S.subject.name = 'Falisse_et_al_2022';
+S.subject.name = 'gait1018';
 
 % path to folder where you want to store the results of the OCP
 S.misc.save_folder  = fullfile(pathRepoFolder,'PredSimResults',S.subject.name); 
@@ -35,6 +35,7 @@ S.solver.IG_selection_gaitCyclePercent = 100;
 % give the path to the osim model of your subject
 osim_path = fullfile(pathRepo,'Subjects',S.subject.name,[S.subject.name '.osim']);
 
+S.misc.express_orthosis_at_collocation_points = false;
 
 %% Run predictive simulations
 
@@ -48,7 +49,7 @@ if (~S.solver.run_as_batch_job)
 
     % set path to reference result
     result_paths{1} = fullfile(pathRepo,'Tests','ReferenceResults',...
-        'Falisse_et_al_2022','Falisse_et_al_2022_paper.mat');
+        'gait1018','gait1018_13724786.mat');
     
     % set path to saved result
     result_paths{2} = fullfile(S.misc.save_folder,[savename '.mat']);

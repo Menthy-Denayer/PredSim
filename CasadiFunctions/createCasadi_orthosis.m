@@ -79,8 +79,9 @@ act_SX = SX.sym('a',model_info.muscle_info.NMuscle,N);
 fromExtFun_SX = SX.sym('fromExtFun',F.size1_out(0),N); % GRFs, point kinematics
 
 % all outputs
-Mcoordk_SX = SX(n_coord,N);
-toExtFun_SX = SX(F.size1_in(0),N); % bodyforces, bodymoments
+d = 3;                                                                      % degree of interpolating polynomial
+Mcoordk_SX = SX(n_coord,N*d);                                               % CHECK DIMENSIONS
+toExtFun_SX = SX(F.size1_in(0),N*d);                                        % bodyforces, bodymoments
 
 
 %% loop over all selected orthoses
@@ -102,10 +103,20 @@ if ~isempty(S.orthosis)
 
             % evaluate function
             [Mcoordk_i, toExtFun_i] = f_orthosis_i(q_SX,qdot_SX,qddot_SX,act_SX,fromExtFun_SX);
+        
+            % interpolate orthosis function at the collocation points
+            % option to express the orthosis torque and/or forces at the collocation points 
+            % instead of the mesh points (added by Menthy)
+            if isfield(S.misc,"express_orthosis_at_collocation_points") && S.misc.express_orthosis_at_collocation_points
+                [Mcoordk_i_interp, toExtFun_i_interp] = getOrthosisInterpolated(Mcoordk_i, toExtFun_i, S, model_info);
+            else
+                Mcoordk_i_interp = repelem(Mcoordk_i,1,d);
+                toExtFun_i_interp = repelem(toExtFun_i,1,d);
+            end
 
             % accumulate outputs
-            Mcoordk_SX = Mcoordk_SX + Mcoordk_i;
-            toExtFun_SX = toExtFun_SX + toExtFun_i;
+            Mcoordk_SX = Mcoordk_SX + Mcoordk_i_interp;
+            toExtFun_SX = toExtFun_SX + toExtFun_i_interp;
 
         end
     end

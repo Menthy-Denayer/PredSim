@@ -336,8 +336,8 @@ dFTtildej   = MX.sym('dFTtildej',NMuscle,d);
 Aj          = MX.sym('Aj',nq.all,d);
 
 % Define CasADi variables for orthosis moments (or forces)
-M_ort_coordk = MX.sym('M_ort_coord',nq.all,1); % moments on coordinates
-M_ort_bodyk = MX.sym('M_ort_body',model_info.ExtFunIO.input.nInputs,1); % moments on bodies
+M_ort_coordk = MX.sym('M_ort_coord',nq.all,d);                                  % moments on coordinates, added collocation points (Menthy) 
+M_ort_bodyk = MX.sym('M_ort_body',model_info.ExtFunIO.input.nInputs,d);         % moments on bodies, added collocation points (Menthy)
 
 % If muscle synergies, define CasADi variables for additional variables
 if (S.subject.synergies)
@@ -353,6 +353,7 @@ ineq_constr_deact = {}; % Initialize inequality constraint vector
 ineq_constr_act = {}; % Initialize inequality constraint vector
 ineq_constr_distance = cell(length(S.bounds.distanceConstraints),1);
 ineq_constr_syn = {}; % Initialize inequality constraint vector
+debug_ortho = {}; % Debug vector for orthosis
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % Time step
@@ -439,8 +440,18 @@ for j=1:d
         Qdotskj_nsc(:,j+1), Aj_nsc(:,j), akj(:,j+1));
 
     % add orthosis moments from input variables
-    M_ort_coord_totj = M_ort_coordk + M_ort_coordj;
-    M_ort_body_totj = M_ort_bodyk + M_ort_bodyj;
+    M_ort_coord_totj = M_ort_coordk(:,j) + M_ort_coordj;                        % new code (M_ort_coordk contains interpolated torque at collocation points)
+    M_ort_body_totj = M_ort_bodyk(:,j) + M_ort_bodyj;                           % new code (M_ort_bodyk contains interpolated torque at collocation points)
+
+    if(isfield(model_info.ExtFunIO.input,"Moments"))
+        orthosis_moment_names = string(fieldnames(model_info.ExtFunIO.input.Moments));
+        Tlist = [];
+        for name = 1:length(orthosis_moment_names)
+            TorthZ = M_ort_body_totj(model_info.ExtFunIO.input.Moments.(orthosis_moment_names(name))(3),1);
+            Tlist = [Tlist; TorthZ];
+        end
+        debug_ortho{end+1} = Tlist;
+    end
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -605,6 +616,9 @@ for i_dc=1:length(ineq_constr_distance)
 end
 ineq_constr_syn = vertcat(ineq_constr_syn{:});
 
+% Debug orthosis (added by Menthy)
+debug_ortho = vertcat(debug_ortho{:});
+
 % Casadi function to get constraints and objective
 coll_input_vars_def = {tfk,ak,aj,FTtildek,FTtildej,Qsk,Qsj,Qdotsk,Qdotsj,vAk,dFTtildej,Aj,M_ort_coordk,M_ort_bodyk};
 if nq.torqAct > 0
@@ -616,7 +630,7 @@ end
 
 f_coll = Function('f_coll',coll_input_vars_def,...
         {eq_constr, ineq_constr_deact, ineq_constr_act,...
-        ineq_constr_distance{:}, ineq_constr_syn,J});
+        ineq_constr_distance{:}, ineq_constr_syn,debug_ortho,J});
 
 % Repeat function for each mesh interval and assign evaluation to multiple threads
 f_coll_map = f_coll.map(N,S.solver.parallel_mode,S.solver.N_threads);
@@ -635,7 +649,7 @@ end
 coll_ineq_constr_distance = cell(1,length(ineq_constr_distance));
 
 [coll_eq_constr, coll_ineq_constr_deact, coll_ineq_constr_act,...
-    coll_ineq_constr_distance{:}, coll_ineq_constr_syn,Jall] =...
+    coll_ineq_constr_distance{:}, coll_ineq_constr_syn,coll_debug_ortho,Jall] =...
     f_coll_map(coll_input_vars_eval{:});
 
 % equality constraints
@@ -808,6 +822,10 @@ if ~S.post_process.load_prev_opti_vars
     % Opti does not use bounds on variables but constraints. This function
     % adjusts for that.
     [w_opt,stats] = solve_NLPSOL(opti,options);
+
+    % --- debug: raw GRF constraint values at the collocation points ---    
+    f_debug2 = casadi.Function('f_debug2', {opti.x}, {coll_debug_ortho});
+    ortho_debug = full(f_debug2(w_opt));
     
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     disp(' ')
@@ -1373,6 +1391,7 @@ R.ground_reaction.threshold = HS_threshold;
 R.ground_reaction.initial_contact_side = HS1;
 R.ground_reaction.idx_GC = idx_GC;
 R.spatiotemp.dist_trav = dist_trav_opt;
+R.orthosis.debug = ortho_debug;
 
 % save results
 Outname = fullfile(S.misc.save_folder,[S.misc.result_filename '.mat']);
